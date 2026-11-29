@@ -4,8 +4,10 @@ import java.sql.Date;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import vn.huce.exception.ApiFailure;
@@ -184,6 +186,17 @@ public class SectionRepository {
 
     public void touch(long sectionId) {
         store.jdbc().update("UPDATE course_sections SET version=version+1,updated_at=now() WHERE id=?", sectionId);
+    }
+
+    public boolean targetGroupsExist(Set<Long> groupIds) {
+        if (groupIds.isEmpty()) {
+            return true;
+        }
+        String placeholders = String.join(",", Collections.nCopies(groupIds.size(), "?"));
+        Integer count = store.jdbc().queryForObject(
+                "SELECT count(*) FROM academic_groups WHERE id IN (" + placeholders + ")",
+                Integer.class, groupIds.toArray());
+        return count != null && count == groupIds.size();
     }
 
     public void replaceTargetGroups(long sectionId, Iterable<Long> groupIds) {

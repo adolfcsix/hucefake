@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import vn.huce.Accounts.Actor;
 import vn.huce.dto.SchedulePatternIdResponse;
@@ -47,12 +48,27 @@ class SectionMutationServiceTest {
     @Test
     void targetGroupsAreDeduplicatedAndScheduleIsRechecked() {
         when(sections.editable(staff, 7L)).thenReturn(section(1L));
+        when(repository.targetGroupsExist(Set.of(2L, 3L))).thenReturn(true);
         service.groups(staff, 7L, Map.of("groupIds", List.of(2L, 2L, 3L)));
         var ordered = inOrder(repository, scheduling, audit);
-        ordered.verify(repository).replaceTargetGroups(7L, java.util.Set.of(2L, 3L));
+        ordered.verify(repository).targetGroupsExist(Set.of(2L, 3L));
+        ordered.verify(repository).replaceTargetGroups(7L, Set.of(2L, 3L));
         ordered.verify(scheduling).recheck(7L, staff);
         ordered.verify(repository).touch(7L);
         ordered.verify(audit).record(staff, "SET_TARGET_GROUPS", "course_sections", 7L);
+    }
+
+    @Test
+    void unknownTargetGroupIsRejectedBeforeReplacingSelections() {
+        when(sections.editable(staff, 7L)).thenReturn(section(1L));
+        when(repository.targetGroupsExist(Set.of(2L, 99L))).thenReturn(false);
+        var error = assertThrows(ApiFailure.class, () ->
+                service.groups(staff, 7L, Map.of("groupIds", List.of(2L, 99L))));
+        assertEquals(400, error.status());
+        assertEquals(Map.of("field", "groupIds"), error.details());
+        verify(repository).targetGroupsExist(Set.of(2L, 99L));
+        verifyNoMoreInteractions(repository);
+        verifyNoInteractions(patterns, audit, scheduling);
     }
 
     @Test
