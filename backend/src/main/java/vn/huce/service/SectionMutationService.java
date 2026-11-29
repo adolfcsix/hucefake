@@ -151,6 +151,10 @@ public class SectionMutationService {
         role(actor, "STAFF");
         checkOptionalVersion(input, sections.editable(actor, sectionId));
         SectionTargetGroupsRequest request = SectionRequestParser.groups(input);
+        if (!repository.targetGroupsExist(request.groupIds())) {
+            throw new ApiFailure(400, "VALIDATION_ERROR", "Một hoặc nhiều lớp hành chính đã chọn không tồn tại.",
+                    Map.of("field", "groupIds"));
+        }
         repository.replaceTargetGroups(sectionId, request.groupIds());
         scheduling.recheck(sectionId, actor);
         repository.touch(sectionId);

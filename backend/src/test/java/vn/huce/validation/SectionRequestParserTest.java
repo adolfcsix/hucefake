@@ -36,14 +36,24 @@ class SectionRequestParserTest {
                 SectionRequestParser.assignment(Map.of("staffId", "12", "assistantIds", List.of(12L))));
         assertEquals(400, error.status());
         assertEquals("VALIDATION_ERROR", error.code());
+        assertEquals(Map.of("field", "assistantIds"), error.details());
+    }
+
+    @Test
+    void missingMainLecturerIdentifiesTheInvalidField() {
+        var error = assertThrows(ApiFailure.class, () -> SectionRequestParser.assignment(Map.of()));
+        assertEquals(400, error.status());
+        assertEquals(Map.of("field", "staffId"), error.details());
     }
 
     @Test
     void groupsRejectInvalidShapesIdsAndOversizedRawList() {
         for (Object value : List.of("1,2", List.of(0), List.of(1.5), List.of(true),
                 List.of(9007199254740992L), Collections.nCopies(201, 1))) {
-            assertEquals(400, assertThrows(ApiFailure.class,
-                    () -> SectionRequestParser.groups(Map.of("groupIds", value))).status());
+            var error = assertThrows(ApiFailure.class,
+                    () -> SectionRequestParser.groups(Map.of("groupIds", value)));
+            assertEquals(400, error.status());
+            assertEquals(Map.of("field", "groupIds"), error.details());
         }
         assertEquals(1, SectionRequestParser.groups(
                 Map.of("groupIds", Collections.nCopies(200, 1))).groupIds().size());
