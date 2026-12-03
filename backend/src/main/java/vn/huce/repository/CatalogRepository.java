@@ -3,13 +3,20 @@ package vn.huce.repository;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Repository;
+import vn.huce.repository.jpa.SemesterJpaRepository;
+import vn.huce.repository.jpa.SubjectJpaRepository;
 
 @Repository
 public class CatalogRepository {
     private final SqlStore store;
 
-    public CatalogRepository(SqlStore store) {
+    private final SemesterJpaRepository semesters;
+    private final SubjectJpaRepository subjects;
+
+    public CatalogRepository(SqlStore store, SemesterJpaRepository semesters, SubjectJpaRepository subjects) {
         this.store = store;
+        this.semesters = semesters;
+        this.subjects = subjects;
     }
 
     public boolean ready() {
@@ -17,7 +24,12 @@ public class CatalogRepository {
     }
 
     public List<Map<String, Object>> semesters() {
-        return store.rows("SELECT * FROM semesters ORDER BY start_date DESC,id DESC");
+        return semesters.findAllByOrderByStartDateDescIdDesc().stream()
+                .map(semester -> Map.<String, Object>of(
+                        "id", semester.id(), "year_id", semester.yearId(), "code", semester.code(),
+                        "start_date", semester.startDate().toString(), "end_date", semester.endDate().toString(),
+                        "status", semester.status()))
+                .toList();
     }
 
     public List<Map<String, Object>> campuses(boolean manager, Long staffId) {
@@ -45,8 +57,15 @@ public class CatalogRepository {
     }
 
     public List<Map<String, Object>> subjects(boolean manager, Long unitId) {
-        return store.rows("SELECT id,code,name FROM subjects WHERE status='ACTIVE' AND (? OR managing_unit_id=?) ORDER BY code",
-                manager, unitId);
+        if (!manager && unitId == null) {
+            return List.of();
+        }
+        var availableSubjects = manager
+                ? subjects.findByStatusOrderByCode("ACTIVE")
+                : subjects.findByStatusAndManagingUnitIdOrderByCode("ACTIVE", unitId);
+        return availableSubjects.stream()
+                .map(subject -> Map.<String, Object>of("id", subject.id(), "code", subject.code(), "name", subject.name()))
+                .toList();
     }
 
     public List<Map<String, Object>> periods() {

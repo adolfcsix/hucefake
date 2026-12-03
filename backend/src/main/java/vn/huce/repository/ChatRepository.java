@@ -2,7 +2,6 @@ package vn.huce.repository;
 
 import vn.huce.model.ChatSemester;
 import java.util.List;
-import java.time.LocalDate;
 import java.util.Map;
 import org.springframework.stereotype.Repository;
 import vn.huce.Accounts.Actor;
@@ -10,14 +9,18 @@ import vn.huce.exception.ApiFailure;
 import vn.huce.model.ChatConversationSnapshot;
 import vn.huce.model.ChatExchangeReceipt;
 import vn.huce.model.ChatExchangeSnapshot;
+import vn.huce.repository.jpa.SemesterJpaRepository;
 
 @Repository
 public class ChatRepository {
     private static final String OWNER = "user_id=? AND role=? AND staff_id IS NOT DISTINCT FROM ?::bigint AND unit_id IS NOT DISTINCT FROM ?::bigint";
     private final SqlStore store;
 
-    public ChatRepository(SqlStore store) {
+    private final SemesterJpaRepository semesters;
+
+    public ChatRepository(SqlStore store, SemesterJpaRepository semesters) {
         this.store = store;
+        this.semesters = semesters;
     }
 
     private Object[] scope(Actor actor, Object extra) {
@@ -64,10 +67,9 @@ public class ChatRepository {
     }
 
     public ChatSemester semester(long semesterId) {
-        return require(store.jdbc().query("SELECT id,code,start_date,end_date FROM semesters WHERE id=?",
-                (rs, row) -> new ChatSemester(rs.getLong("id"), rs.getString("code"),
-                        rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class)),
-                semesterId));
+        return semesters.findSemesterById(semesterId)
+                .map(semester -> new ChatSemester(semester.id(), semester.code(), semester.startDate(), semester.endDate()))
+                .orElseThrow(() -> new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu."));
     }
 
     public long createConversation(Actor actor, String title) {

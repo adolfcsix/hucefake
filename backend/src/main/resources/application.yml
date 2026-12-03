@@ -5,6 +5,10 @@ spring:
     password: ${DB_PASSWORD:fm05_local}
     hikari:
       connection-init-sql: SET TIME ZONE 'Asia/Ho_Chi_Minh'
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
   flyway:
     locations: classpath:db/migration
     baseline-on-migrate: false

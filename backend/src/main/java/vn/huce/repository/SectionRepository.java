@@ -6,7 +6,6 @@ import java.util.Locale;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import vn.huce.exception.ApiFailure;
 import vn.huce.model.AssignmentRole;
@@ -15,22 +14,22 @@ import vn.huce.model.SectionEditSnapshot;
 import vn.huce.model.SessionSectionSnapshot;
 import vn.huce.model.SectionSemester;
 import vn.huce.model.SectionSubject;
+import vn.huce.repository.jpa.SemesterJpaRepository;
+import vn.huce.repository.jpa.SubjectJpaRepository;
 
 import static vn.huce.repository.SectionQueries.PATTERN_SQL;
 import static vn.huce.repository.SectionQueries.SECTION_SQL;
 
 @Repository
 public class SectionRepository {
-    private static final RowMapper<SectionSemester> SEMESTER_MAPPER = (rs, row) ->
-            new SectionSemester(rs.getLong("id"), rs.getString("code"), rs.getString("status"),
-                    rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class));
-    private static final RowMapper<SectionSubject> SUBJECT_MAPPER = (rs, row) ->
-            new SectionSubject(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
-                    rs.getString("status"), rs.getObject("managing_unit_id", Long.class));
     private final SqlStore store;
+    private final SemesterJpaRepository semesters;
+    private final SubjectJpaRepository subjects;
 
-    public SectionRepository(SqlStore store) {
+    public SectionRepository(SqlStore store, SemesterJpaRepository semesters, SubjectJpaRepository subjects) {
         this.store = store;
+        this.semesters = semesters;
+        this.subjects = subjects;
     }
 
     public Object findSections(Map<String, String> page, long semesterId, Long unitId,
@@ -78,20 +77,23 @@ public class SectionRepository {
     }
 
     public SectionSemester findSemester(long semesterId) {
-        return require(store.jdbc().query(
-                "SELECT id,code,status,start_date,end_date FROM semesters WHERE id=?",
-                SEMESTER_MAPPER, semesterId));
+        return semesters.findSemesterById(semesterId)
+                .map(semester -> new SectionSemester(
+                        semester.id(), semester.code(), semester.status(), semester.startDate(), semester.endDate()))
+                .orElseThrow(SectionRepository::notFound);
     }
 
     public SectionSubject findSubject(long subjectId) {
-        return require(store.jdbc().query(
-                "SELECT id,code,name,status,managing_unit_id FROM subjects WHERE id=?",
-                SUBJECT_MAPPER, subjectId));
+        return subjects.findSubjectById(subjectId).orElseThrow(SectionRepository::notFound);
+    }
+
+    private static ApiFailure notFound() {
+        return new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
     }
 
     private static <T> T require(List<T> rows) {
         if (rows.isEmpty()) {
-            throw new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
+            throw notFound();
         }
         return rows.getFirst();
     }
@@ -113,11 +115,13 @@ public class SectionRepository {
     }
 
     public SectionSubject findActiveSubjectByCode(Long unitId, String code) {
-        List<SectionSubject> rows = store.jdbc().query("""
-                SELECT id,code,name,status,managing_unit_id FROM subjects WHERE managing_unit_id=? AND status='ACTIVE'
-                AND (code=? OR code=?) ORDER BY CASE WHEN code=? THEN 0 ELSE 1 END LIMIT 1
-                """, SUBJECT_MAPPER, unitId, code, code.toUpperCase(Locale.ROOT), code);
-        return rows.isEmpty() ? null : rows.getFirst();
+        if (unitId == null) {
+            return null;
+        }
+        List<SectionSubject> matches = subjects.findByManagingUnitIdAndStatusAndCodeIn(
+                unitId, "ACTIVE", List.of(code, code.toUpperCase(Locale.ROOT)));
+        return matches.stream().filter(subject -> subject.code().equals(code)).findFirst()
+                .orElseGet(() -> matches.isEmpty() ? null : matches.getFirst());
     }
 
     public boolean hasIncompatiblePatterns(long sectionId, SectionDraft draft) {

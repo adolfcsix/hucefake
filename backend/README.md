@@ -1,6 +1,6 @@
 # Backend HUCE
 
-Java 21, Spring Boot, Spring Security, Spring JDBC, Spring Session JDBC, Flyway và PostgreSQL.
+Java 21, Spring Boot, Spring Security, Spring Data JPA, Spring JDBC, Spring Session JDBC, Flyway và PostgreSQL.
 
 - `src/main/java/vn/huce/`: API, service nghiệp vụ, giải thuật di truyền, HUCEChat, bảo mật và CLI.
 - `src/main/resources/db/migration/`: migration PostgreSQL.
@@ -19,12 +19,14 @@ Mã nguồn nằm tại `src/main/java/vn/huce`. Lớp khởi động `HuceAppli
 | --- | --- |
 | controller | Ánh xạ HTTP, nhận dữ liệu, gọi service, trả trạng thái HTTP |
 | service | Nghiệp vụ, phân quyền theo phạm vi, xử lý xếp lịch và chatbot |
-| repository | Truy cập PostgreSQL; AccountRepository và CatalogRepository chứa truy vấn theo nghiệp vụ |
+| repository | Truy cập PostgreSQL. Các truy vấn đăng nhập, học kỳ và học phần sử dụng Spring Data JPA trong package repository.jpa |
 | dto | Kiểu dữ liệu truyền tải qua API |
 | validation | Kiểm tra và chuẩn hóa dữ liệu |
 | exception | Ngoại lệ và xử lý lỗi HTTP tập trung |
 | config, security | Cấu hình Spring, xác thực và phiên đăng nhập |
 | cli | Lệnh thiết lập dữ liệu riêng và healthcheck |
+
+Flyway quản lý schema PostgreSQL. Hibernate đọc schema đã có với `ddl-auto: none`. Các truy vấn PostgreSQL chuyên biệt và CLI setup hiện vẫn dùng JDBC.
 
 Luồng chính: React → Controller → Service → Repository → PostgreSQL. Các service không được gọi controller. Controller không được chứa SQL hoặc phụ thuộc trực tiếp repository/JdbcTemplate.
 
