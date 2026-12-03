@@ -1,19 +1,19 @@
 package vn.huce.repository;
 
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.huce.Accounts.Actor;
+import vn.huce.repository.jpa.AuditEventEntity;
+import vn.huce.repository.jpa.AuditEventJpaRepository;
 
 @Repository
 public class AuditRepository {
-    private final JdbcTemplate jdbc;
+    private final AuditEventJpaRepository events;
 
-    public AuditRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public AuditRepository(AuditEventJpaRepository events) {
+        this.events = events;
     }
 
     public void record(Actor actor, String action, String entityType, long entityId) {
-        jdbc.update("INSERT INTO audit_events(actor_id,action,entity_type,entity_id) VALUES (?,?,?,?)",
-                actor.id(), action, entityType, entityId);
+        events.saveAndFlush(new AuditEventEntity(actor.id(), action, entityType, entityId));
     }
 }

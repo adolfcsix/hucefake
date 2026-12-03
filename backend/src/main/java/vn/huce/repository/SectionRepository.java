@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import vn.huce.exception.ApiFailure;
 import vn.huce.model.AssignmentRole;
 import vn.huce.model.SectionDraft;
@@ -14,6 +15,8 @@ import vn.huce.model.SectionEditSnapshot;
 import vn.huce.model.SessionSectionSnapshot;
 import vn.huce.model.SectionSemester;
 import vn.huce.model.SectionSubject;
+import vn.huce.repository.jpa.CourseSectionEntity;
+import vn.huce.repository.jpa.CourseSectionJpaRepository;
 import vn.huce.repository.jpa.SemesterJpaRepository;
 import vn.huce.repository.jpa.SubjectJpaRepository;
 
@@ -23,11 +26,14 @@ import static vn.huce.repository.SectionQueries.SECTION_SQL;
 @Repository
 public class SectionRepository {
     private final SqlStore store;
+    private final CourseSectionJpaRepository sections;
     private final SemesterJpaRepository semesters;
     private final SubjectJpaRepository subjects;
 
-    public SectionRepository(SqlStore store, SemesterJpaRepository semesters, SubjectJpaRepository subjects) {
+    public SectionRepository(SqlStore store, CourseSectionJpaRepository sections,
+                             SemesterJpaRepository semesters, SubjectJpaRepository subjects) {
         this.store = store;
+        this.sections = sections;
         this.semesters = semesters;
         this.subjects = subjects;
     }
@@ -99,19 +105,11 @@ public class SectionRepository {
     }
 
     public boolean codeExists(long semesterId, String code) {
-        return store.exists("SELECT 1 FROM course_sections WHERE semester_id=? AND code=?",
-                semesterId, code);
+        return sections.existsBySemesterIdAndCode(semesterId, code);
     }
 
     public long insertDraft(SectionDraft draft, long creatorId) {
-        return require(store.jdbc().query("""
-                INSERT INTO course_sections(semester_id,subject_id,code,capacity,sessions_per_week,
-                    periods_per_session,required_room_type,start_date,end_date,created_by)
-                VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id
-                """, (rs, row) -> rs.getLong("id"), draft.semesterId(), draft.subjectId(),
-                draft.code(), draft.capacity(), draft.sessionsPerWeek(), draft.periodsPerSession(),
-                draft.requiredRoomType(), Date.valueOf(draft.startDate()),
-                Date.valueOf(draft.endDate()), creatorId));
+        return sections.saveAndFlush(new CourseSectionEntity(draft, creatorId)).id();
     }
 
     public SectionSubject findActiveSubjectByCode(Long unitId, String code) {
@@ -134,20 +132,15 @@ public class SectionRepository {
     }
 
     public void updateDraft(long sectionId, SectionDraft draft) {
-        store.jdbc().update("""
-                UPDATE course_sections SET subject_id=?,code=?,capacity=?,sessions_per_week=?,
-                    periods_per_session=?,required_room_type=?,start_date=?,end_date=?,
-                    version=version+1,updated_at=now() WHERE id=?
-                """, draft.subjectId(), draft.code(), draft.capacity(), draft.sessionsPerWeek(),
-                draft.periodsPerSession(), draft.requiredRoomType(), Date.valueOf(draft.startDate()),
-                Date.valueOf(draft.endDate()), sectionId);
+        sections.updateDraft(sectionId, draft.subjectId(), draft.code(), Math.toIntExact(draft.capacity()),
+                (short) draft.sessionsPerWeek(), (short) draft.periodsPerSession(), draft.requiredRoomType(),
+                draft.startDate(), draft.endDate());
     }
 
+    @Transactional
     public void cancelDraft(long sectionId) {
         store.jdbc().update("DELETE FROM section_schedule_patterns WHERE section_id=?", sectionId);
-        store.jdbc().update("""
-                UPDATE course_sections SET status='CANCELLED',version=version+1,updated_at=now() WHERE id=?
-                """, sectionId);
+        sections.cancelDraft(sectionId);
     }
 
     public boolean isActiveLecturer(long staffId) {
@@ -187,7 +180,7 @@ public class SectionRepository {
     }
 
     public void touch(long sectionId) {
-        store.jdbc().update("UPDATE course_sections SET version=version+1,updated_at=now() WHERE id=?", sectionId);
+        sections.touch(sectionId);
     }
 
     public void replaceTargetGroups(long sectionId, Iterable<Long> groupIds) {

@@ -1,9 +1,14 @@
 package vn.huce.repository;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import vn.huce.model.AvailabilityEntry;
+import vn.huce.repository.jpa.StaffAvailabilityEntity;
+import vn.huce.repository.jpa.StaffAvailabilityJpaRepository;
+import vn.huce.repository.jpa.StaffAvailabilityJpaRepository.Availability;
 
 import static vn.huce.repository.SessionQueries.STAFF_IDS;
 
@@ -11,27 +16,37 @@ import static vn.huce.repository.SessionQueries.STAFF_IDS;
 public class AvailabilityRepository {
     private final SqlStore store;
 
-    public AvailabilityRepository(SqlStore store) {
+    private final StaffAvailabilityJpaRepository availability;
+
+    public AvailabilityRepository(SqlStore store, StaffAvailabilityJpaRepository availability) {
         this.store = store;
+        this.availability = availability;
     }
 
     public List<Map<String, Object>> find(long staffId, long semesterId) {
-        return store.rows("""
-                SELECT * FROM staff_availability WHERE staff_id=? AND semester_id=?
-                ORDER BY day_of_week,period_from,id
-                """, staffId, semesterId);
+        return availability.findAllByStaffIdAndSemesterIdOrderByDayOfWeekAscPeriodFromAscIdAsc(staffId, semesterId)
+                .stream().map(AvailabilityRepository::responseRow).toList();
     }
 
+    private static Map<String, Object> responseRow(Availability entry) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", entry.id());
+        row.put("staff_id", entry.staffId());
+        row.put("semester_id", entry.semesterId());
+        row.put("day_of_week", (int) entry.dayOfWeek());
+        row.put("period_from", (int) entry.periodFrom());
+        row.put("period_to", (int) entry.periodTo());
+        row.put("kind", entry.kind());
+        row.put("reason", entry.reason());
+        return row;
+    }
+
+    @Transactional
     public void replace(long staffId, long semesterId, List<AvailabilityEntry> entries) {
-        store.jdbc().update("DELETE FROM staff_availability WHERE staff_id=? AND semester_id=?",
-                staffId, semesterId);
-        for (AvailabilityEntry entry : entries) {
-            store.jdbc().update("""
-                    INSERT INTO staff_availability(staff_id,semester_id,day_of_week,period_from,period_to,kind,reason)
-                    VALUES (?,?,?,?,?,?,?)
-                    """, staffId, semesterId, entry.dayOfWeek(), entry.periodFrom(), entry.periodTo(),
-                    entry.kind().name(), entry.reason());
-        }
+        availability.deleteForSemester(staffId, semesterId);
+        availability.saveAllAndFlush(entries.stream()
+                .map(entry -> new StaffAvailabilityEntity(staffId, semesterId, entry))
+                .toList());
     }
 
     public List<Map<String, Object>> findConflictingSessions(long staffId, long semesterId) {
