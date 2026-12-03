@@ -1,19 +1,24 @@
 package vn.huce.repository;
 
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.huce.model.UnreadNotificationSummary;
+import vn.huce.repository.jpa.NotificationEntity;
+import vn.huce.repository.jpa.NotificationJpaRepository;
+import vn.huce.repository.jpa.NotificationJpaRepository.Notice;
+import vn.huce.validation.Inputs;
 
 @Repository
 public class NotificationRepository {
     private final JdbcTemplate jdbc;
-    private final SqlStore store;
+    private final NotificationJpaRepository notices;
 
-    public NotificationRepository(JdbcTemplate jdbc, SqlStore store) {
+    public NotificationRepository(JdbcTemplate jdbc, NotificationJpaRepository notices) {
         this.jdbc = jdbc;
-        this.store = store;
+        this.notices = notices;
     }
 
     public void notifyManagers(String message) {
@@ -24,7 +29,7 @@ public class NotificationRepository {
     }
 
     public void notifyUser(long userId, String message) {
-        jdbc.update("INSERT INTO notifications(user_id,message) VALUES (?,?)", userId, message);
+        notices.saveAndFlush(new NotificationEntity(userId, message));
     }
 
     public void notifySection(long sectionId, String message) {
@@ -55,31 +60,40 @@ public class NotificationRepository {
     }
 
     public Object findForUser(long userId, Map<String, String> page) {
-        String sql = "SELECT * FROM notifications WHERE user_id=?";
         if (!page.containsKey("page") && !page.containsKey("pageSize")) {
-            return store.rows(sql + " ORDER BY id DESC LIMIT 100", userId);
+            return notices.findTop100ByUserIdOrderByIdDesc(userId).stream()
+                    .map(NotificationRepository::responseRow).toList();
         }
-        return store.paged(page, sql, List.of(userId), "id DESC");
+        int number = (int) Inputs.number(page.getOrDefault("page", "1"), 1, 100000);
+        int size = (int) Inputs.number(page.getOrDefault("pageSize", "25"), 1, 100);
+        var result = notices.findByUserIdOrderByIdDesc(userId, PageRequest.of(number - 1, size));
+        return Map.of("items", result.map(NotificationRepository::responseRow).getContent(),
+                "total", result.getTotalElements(), "page", number, "pageSize", size);
+    }
+
+    private static Map<String, Object> responseRow(Notice notice) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", notice.id());
+        row.put("user_id", notice.userId());
+        row.put("message", notice.message());
+        row.put("created_at", notice.createdAt().toString());
+        row.put("read_at", notice.readAt() == null ? null : notice.readAt().toString());
+        return row;
     }
 
     public int markAll(long userId) {
-        return jdbc.update("UPDATE notifications SET read_at=now() WHERE user_id=? AND read_at IS NULL", userId);
+        return notices.markAll(userId);
     }
 
     public void markRead(long userId, long notificationId) {
-        jdbc.update("UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE id=? AND user_id=?",
-                notificationId, userId);
+        notices.markRead(userId, notificationId);
     }
 
     public UnreadNotificationSummary unreadSummary(long userId) {
-        return jdbc.queryForObject("""
-                SELECT count(*) AS count,max(id) AS last_id FROM notifications
-                WHERE user_id=? AND read_at IS NULL
-                """, (rs, row) -> new UnreadNotificationSummary(rs.getLong("count"),
-                rs.getObject("last_id", Long.class)), userId);
+        return notices.unreadSummary(userId);
     }
 
     public int markThrough(long userId, long lastId) {
-        return jdbc.update("UPDATE notifications SET read_at=now() WHERE user_id=? AND read_at IS NULL AND id<=?", userId, lastId);
+        return notices.markThrough(userId, lastId);
     }
 }

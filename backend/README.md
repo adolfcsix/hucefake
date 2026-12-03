@@ -26,7 +26,7 @@ Mã nguồn nằm tại `src/main/java/vn/huce`. Lớp khởi động `HuceAppli
 | config, security | Cấu hình Spring, xác thực và phiên đăng nhập |
 | cli | Lệnh thiết lập dữ liệu riêng và healthcheck |
 
-Flyway quản lý schema PostgreSQL. Hibernate đọc schema đã có với `ddl-auto: none`. Các truy vấn PostgreSQL chuyên biệt và CLI setup hiện vẫn dùng JDBC.
+Flyway quản lý schema PostgreSQL. Hibernate đọc schema đã có với `ddl-auto: none`. Spring Data JPA xử lý tra cứu tài khoản, học kỳ, học phần, lưu lớp nháp, lịch bận, nhật ký và thao tác thông báo cá nhân. Các truy vấn PostgreSQL chuyên biệt, phân phối thông báo theo tập người nhận và CLI setup dùng JDBC.
 
 Luồng chính: React → Controller → Service → Repository → PostgreSQL. Các service không được gọi controller. Controller không được chứa SQL hoặc phụ thuộc trực tiếp repository/JdbcTemplate.
 
