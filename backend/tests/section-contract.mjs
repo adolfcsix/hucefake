@@ -134,12 +134,20 @@ await staff.call('/catalog/rooms/'+rid,'PUT',{...newRoom,capacity:50})
 assert.equal((await manager.call('/catalog')).rooms.find(x=>x.id===rid).capacity,50)
 const holiday={campusId:lab.campus_id,startDate:'2027-01-08',endDate:'2027-01-08',name:'Ngày nghỉ kiểm thử'}
 const hid=(await staff.call('/catalog/holidays','POST',holiday,201)).id
-await staff.call('/catalog/holidays/'+hid,'PUT',{...holiday,name:'Ngày nghỉ cập nhật'})
-assert.equal((await staff.call('/catalog')).holidays.find(x=>x.id===hid).name,'Ngày nghỉ cập nhật')
+await staff.call('/catalog/holidays/'+hid,'PUT',{...holiday,campusId:null,name:'Ngày nghỉ cập nhật'})
+const savedHoliday=(await staff.call('/catalog')).holidays.find(x=>x.id===hid)
+assert.equal(savedHoliday.name,'Ngày nghỉ cập nhật')
+assert.equal(savedHoliday.campus_id,null)
+await staff.call('/catalog/holidays/'+hid,'PUT',holiday)
+assert.equal((await staff.call('/catalog')).holidays.find(x=>x.id===hid).campus_id,holiday.campusId)
 const period={campusId:lab.campus_id,periodNo:13,shift:'EVENING',startTime:'18:30',endTime:'19:20',effectiveFrom:'2027-01-01'}
 await staff.call('/catalog/periods','POST',{...period,startTime:'18:00'},400)
 const pid=(await staff.call('/catalog/periods','POST',period,201)).id
-assert.equal((await manager.call('/catalog')).periods.find(x=>x.id===pid).start_time,'18:30')
+const revision=(await staff.call('/catalog/periods','POST',{...period,effectiveFrom:'2099-01-02'},201)).id
+const periodCatalog=(await manager.call('/catalog')).periods
+assert.equal(periodCatalog.find(x=>x.id===pid).start_time,'18:30')
+assert.equal(periodCatalog.find(x=>x.id===pid).effective_to,'2099-01-01')
+assert.equal(periodCatalog.find(x=>x.id===revision).effective_to,null)
 await staff.call('/schedule-patterns/'+p+'?version=0','DELETE',undefined,409)
 await staff.call('/schedule-patterns/'+p+'?version=1','DELETE',undefined,204)
 assert.ok(!(await staff.call('/schedule-patterns'+term)).some(x=>x.id===p))

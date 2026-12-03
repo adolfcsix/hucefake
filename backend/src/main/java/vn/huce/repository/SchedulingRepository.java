@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Repository;
 import vn.huce.repository.jpa.StaffAvailabilityJpaRepository;
+import vn.huce.repository.jpa.NonTeachingDayJpaRepository;
 import vn.huce.Accounts.Actor;
 
 import vn.huce.model.SchedulePatternSnapshot;
@@ -32,9 +33,12 @@ public class SchedulingRepository {
 
     private final StaffAvailabilityJpaRepository availability;
 
-    public SchedulingRepository(SqlStore store, StaffAvailabilityJpaRepository availability) {
+    private final NonTeachingDayJpaRepository holidays;
+
+    public SchedulingRepository(SqlStore store, StaffAvailabilityJpaRepository availability, NonTeachingDayJpaRepository holidays) {
         this.store = store;
         this.availability = availability;
+        this.holidays = holidays;
     }
 
     public List<SchedulingSection> activeSections() {
@@ -93,9 +97,7 @@ public class SchedulingRepository {
     }
 
     public List<NonTeachingDay> holidays() {
-        return store.jdbc().query("SELECT campus_id,start_date,end_date FROM non_teaching_days",
-                (rs, row) -> new NonTeachingDay(rs.getObject("campus_id", Long.class),
-                        rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class)));
+        return holidays.findAllBy();
     }
 
     public List<SchedulePatternSnapshot> draftPatterns() {
