@@ -43,4 +43,14 @@ public interface CourseSectionJpaRepository extends Repository<CourseSectionEnti
             where section.id = :sectionId
             """)
     void touch(long sectionId);
+
+    @Transactional
+    @Modifying
+    @Query("""
+            update CourseSectionEntity section
+            set section.status = 'OPEN', section.version = section.version + 1,
+                section.updatedAt = local datetime
+            where section.id = :sectionId
+            """)
+    void open(long sectionId);
 }
