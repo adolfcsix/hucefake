@@ -10,6 +10,7 @@ import vn.huce.model.ApprovalRequestSnapshot;
 import vn.huce.model.ApprovalStatus;
 import vn.huce.model.TimetableVersionSnapshot;
 import vn.huce.model.TimetableVersionStatus;
+import vn.huce.repository.jpa.SchedulePatternJpaRepository;
 import vn.huce.repository.jpa.ApprovalExecutionEntity;
 import vn.huce.repository.jpa.ApprovalExecutionJpaRepository;
 import vn.huce.repository.jpa.ApprovalRequestEntity;
@@ -25,6 +26,7 @@ import vn.huce.repository.jpa.WorkItemJpaRepository;
 @Repository
 public class ApprovalRepository {
     private final SqlStore store;
+    private final SchedulePatternJpaRepository patterns;
     private final TimetableVersionJpaRepository versions;
     private final SemesterJpaRepository semesters;
 
@@ -37,8 +39,9 @@ public class ApprovalRepository {
     public ApprovalRepository(SqlStore store, TimetableVersionJpaRepository versions, SemesterJpaRepository semesters,
                               ApprovalRequestJpaRepository approvals, ApprovalExecutionJpaRepository executions,
                               WorkItemJpaRepository workItems, ClassSessionJpaRepository sessions,
-                              CourseSectionJpaRepository sections) {
+                              CourseSectionJpaRepository sections, SchedulePatternJpaRepository patterns) {
         this.store = store;
+        this.patterns = patterns;
         this.versions = versions;
         this.semesters = semesters;
         this.approvals = approvals;
@@ -60,8 +63,7 @@ public class ApprovalRepository {
     }
 
     public int patternVersion(long patternId) {
-        return require(store.jdbc().query("SELECT version FROM section_schedule_patterns WHERE id=?",
-                (rs, row) -> rs.getInt("version"), patternId));
+        return patterns.findRevisionById(patternId).orElseThrow(ApprovalRepository::notFound).version();
     }
 
     public void requireSemester(long semesterId) {

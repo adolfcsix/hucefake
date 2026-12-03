@@ -16,6 +16,7 @@ import vn.huce.model.SessionSectionSnapshot;
 import vn.huce.model.SectionSemester;
 import vn.huce.model.SectionSubject;
 import vn.huce.model.TimetableVersionStatus;
+import vn.huce.repository.jpa.SchedulePatternJpaRepository;
 import vn.huce.repository.jpa.CourseSectionEntity;
 import vn.huce.repository.jpa.CourseSectionJpaRepository;
 import vn.huce.repository.jpa.SemesterJpaRepository;
@@ -28,6 +29,7 @@ import static vn.huce.repository.SectionQueries.SECTION_SQL;
 @Repository
 public class SectionRepository {
     private final SqlStore store;
+    private final SchedulePatternJpaRepository patterns;
     private final CourseSectionJpaRepository sections;
     private final SemesterJpaRepository semesters;
     private final SubjectJpaRepository subjects;
@@ -35,8 +37,9 @@ public class SectionRepository {
 
     public SectionRepository(SqlStore store, CourseSectionJpaRepository sections,
                              SemesterJpaRepository semesters, SubjectJpaRepository subjects,
-                             TimetableVersionJpaRepository timetableVersions) {
+                             TimetableVersionJpaRepository timetableVersions, SchedulePatternJpaRepository patterns) {
         this.store = store;
+        this.patterns = patterns;
         this.sections = sections;
         this.semesters = semesters;
         this.subjects = subjects;
@@ -143,7 +146,7 @@ public class SectionRepository {
 
     @Transactional
     public void cancelDraft(long sectionId) {
-        store.jdbc().update("DELETE FROM section_schedule_patterns WHERE section_id=?", sectionId);
+        patterns.deleteForSection(sectionId);
         sections.cancelDraft(sectionId);
     }
 
@@ -178,9 +181,7 @@ public class SectionRepository {
     }
 
     public void replacePatternLecturer(long sectionId, long staffId) {
-        store.jdbc().update("""
-                UPDATE section_schedule_patterns SET staff_id=?,version=version+1 WHERE section_id=?
-                """, staffId, sectionId);
+        patterns.replaceLecturer(sectionId, staffId);
     }
 
     public void touch(long sectionId) {

@@ -3,6 +3,7 @@ package vn.huce.repository;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import vn.huce.repository.jpa.SchedulePatternJpaRepository;
 import vn.huce.repository.jpa.ScheduleRunItemJpaRepository;
 import vn.huce.repository.jpa.ScheduleRunJpaRepository;
 import vn.huce.repository.jpa.ScheduleRunProgressJpaRepository;
@@ -13,7 +14,8 @@ class RunRepositoryTest {
     private final ScheduleRunJpaRepository runs = mock(ScheduleRunJpaRepository.class);
     private final ScheduleRunProgressJpaRepository history = mock(ScheduleRunProgressJpaRepository.class);
     private final RunRepository repository = new RunRepository(
-            new SqlStore(mock(JdbcTemplate.class)), runs, mock(ScheduleRunItemJpaRepository.class), history);
+            new SqlStore(mock(JdbcTemplate.class)), runs, mock(ScheduleRunItemJpaRepository.class), history,
+            mock(SchedulePatternJpaRepository.class));
 
     @Test
     void terminalOrMissingRunCannotReceiveLateProgress() {

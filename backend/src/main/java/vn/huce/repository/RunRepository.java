@@ -1,7 +1,6 @@
 package vn.huce.repository;
 
 import java.math.BigDecimal;
-import java.sql.Date;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
@@ -10,10 +9,13 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import vn.huce.Accounts.Actor;
 import vn.huce.model.ClaimedScheduleRun;
+import vn.huce.model.PatternDraft;
 import vn.huce.model.ScheduleRunItem;
 import vn.huce.model.ScheduleRunSnapshot;
 import vn.huce.model.ScheduleRunStatus;
 import vn.huce.exception.ApiFailure;
+import vn.huce.repository.jpa.SchedulePatternEntity;
+import vn.huce.repository.jpa.SchedulePatternJpaRepository;
 import vn.huce.repository.jpa.ScheduleRunEntity;
 import vn.huce.repository.jpa.ScheduleRunItemEntity;
 import vn.huce.repository.jpa.ScheduleRunItemJpaRepository;
@@ -28,6 +30,7 @@ public class RunRepository {
                 JOIN subjects s ON s.id=c.subject_id WHERE i.run_id=run.id AND s.managing_unit_id IS DISTINCT FROM ?::bigint)
             """;
     private final SqlStore store;
+    private final SchedulePatternJpaRepository patterns;
 
     private final ScheduleRunJpaRepository runs;
     private final ScheduleRunItemJpaRepository runItems;
@@ -35,8 +38,9 @@ public class RunRepository {
     private final ScheduleRunProgressJpaRepository progressHistory;
 
     public RunRepository(SqlStore store, ScheduleRunJpaRepository runs, ScheduleRunItemJpaRepository runItems,
-                         ScheduleRunProgressJpaRepository progressHistory) {
+                         ScheduleRunProgressJpaRepository progressHistory, SchedulePatternJpaRepository patterns) {
         this.store = store;
+        this.patterns = patterns;
         this.runs = runs;
         this.runItems = runItems;
         this.progressHistory = progressHistory;
@@ -73,12 +77,8 @@ public class RunRepository {
 
     public void insertPattern(long runId, long actorId, long sectionId, Long staffId, long roomId,
                               int dayOfWeek, int periodFrom, int periodCount, LocalDate from, LocalDate to) {
-        store.jdbc().update("""
-                INSERT INTO section_schedule_patterns(section_id,staff_id,room_id,day_of_week,period_from,
-                    period_count,effective_from,effective_to,source,run_id,created_by)
-                VALUES (?,?,?,?,?,?,?,?,'GENETIC',?,?)
-                """, sectionId, staffId, roomId, dayOfWeek, periodFrom, periodCount,
-                Date.valueOf(from), Date.valueOf(to), runId, actorId);
+        var draft = new PatternDraft(sectionId, staffId, roomId, dayOfWeek, periodFrom, periodCount, from, to);
+        patterns.save(new SchedulePatternEntity(draft, actorId, runId));
     }
 
     public void markApplied(long runId) {

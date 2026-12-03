@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Repository;
+import vn.huce.repository.jpa.SchedulePatternJpaRepository;
 import vn.huce.repository.jpa.StaffAvailabilityJpaRepository;
 import vn.huce.repository.jpa.NonTeachingDayJpaRepository;
 import vn.huce.Accounts.Actor;
@@ -30,13 +31,16 @@ import vn.huce.model.AvailabilityEntry.Kind;
 @Repository
 public class SchedulingRepository {
     private final SqlStore store;
+    private final SchedulePatternJpaRepository patterns;
 
     private final StaffAvailabilityJpaRepository availability;
 
     private final NonTeachingDayJpaRepository holidays;
 
-    public SchedulingRepository(SqlStore store, StaffAvailabilityJpaRepository availability, NonTeachingDayJpaRepository holidays) {
+    public SchedulingRepository(SqlStore store, StaffAvailabilityJpaRepository availability, NonTeachingDayJpaRepository holidays,
+                                SchedulePatternJpaRepository patterns) {
         this.store = store;
+        this.patterns = patterns;
         this.availability = availability;
         this.holidays = holidays;
     }
@@ -101,10 +105,7 @@ public class SchedulingRepository {
     }
 
     public List<SchedulePatternSnapshot> draftPatterns() {
-        return store.jdbc().query("SELECT " + SchedulePatternRepository.COLUMNS + """
-                FROM section_schedule_patterns p JOIN course_sections c ON c.id=p.section_id
-                WHERE c.status='DRAFT' ORDER BY p.id
-                """, (rs, row) -> SchedulePatternRepository.snapshot(rs, null));
+        return patterns.findDraftPatterns();
     }
 
     public Set<Long> allowedCampuses(Actor actor) {
