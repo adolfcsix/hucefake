@@ -1,49 +1,52 @@
 package vn.huce.repository;
 
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.List;
-import vn.huce.model.ProposalSnapshot;
-import vn.huce.model.ProposalAction;
-import vn.huce.exception.ApiFailure;
 import org.springframework.stereotype.Repository;
 import vn.huce.Accounts.Actor;
+import vn.huce.exception.ApiFailure;
+import vn.huce.model.ProposalAction;
+import vn.huce.model.ProposalSnapshot;
 import vn.huce.repository.jpa.ChatExchangeJpaRepository;
+import vn.huce.repository.jpa.ProposalEntity;
+import vn.huce.repository.jpa.ProposalJpaRepository;
+import vn.huce.repository.jpa.ScheduleRunItemJpaRepository;
 
 @Repository
 public class ProposalRepository {
-    private final SqlStore store;
+    private static final DateTimeFormatter UTC_MILLIS = new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
 
+    private final ProposalJpaRepository proposals;
     private final ChatExchangeJpaRepository exchanges;
+    private final ScheduleRunItemJpaRepository runItems;
 
-    public ProposalRepository(SqlStore store, ChatExchangeJpaRepository exchanges) {
-        this.store = store;
+    public ProposalRepository(ProposalJpaRepository proposals, ChatExchangeJpaRepository exchanges,
+                              ScheduleRunItemJpaRepository runItems) {
+        this.proposals = proposals;
         this.exchanges = exchanges;
+        this.runItems = runItems;
     }
 
     public long countRunItems(long runId) {
-        return store.jdbc().queryForObject("SELECT count(*) FROM schedule_run_items WHERE run_id=?", Long.class, runId);
+        return runItems.countByRunId(runId);
     }
 
     public Map<String, Object> insert(long actorId, Long semesterId, String action, Long runId, String parametersJson) {
-        return store.need("""
-                INSERT INTO ai_proposals(requested_by,semester_id,action,run_id,parameters)
-                VALUES (?,?,?,?,?::jsonb) RETURNING id,to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
-                """, actorId, semesterId, action, runId, parametersJson);
+        var proposal = proposals.saveAndFlush(new ProposalEntity(
+                actorId, semesterId, ProposalAction.valueOf(action), runId, parametersJson));
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("id", proposal.id());
+        response.put("expires_at", UTC_MILLIS.format(proposal.expiresAt()));
+        return response;
     }
 
     public ProposalSnapshot lock(long proposalId) {
-        List<ProposalSnapshot> rows = store.jdbc().query("""
-                SELECT requested_by,semester_id,run_id,action,parameters::text AS params_json,
-                    result::text AS result_json,cancelled_at IS NOT NULL AS cancelled,
-                    expires_at<=clock_timestamp() AS expired FROM ai_proposals WHERE id=? FOR UPDATE
-                """, (rs, row) -> new ProposalSnapshot(rs.getLong("requested_by"),
-                rs.getObject("semester_id", Long.class), rs.getObject("run_id", Long.class),
-                ProposalAction.valueOf(rs.getString("action")), rs.getString("params_json"),
-                rs.getString("result_json"), rs.getBoolean("cancelled"), rs.getBoolean("expired")), proposalId);
-        if (rows.isEmpty()) {
-            throw new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
-        }
-        return rows.getFirst();
+        var proposal = proposals.findLockedById(proposalId)
+                .orElseThrow(() -> new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu."));
+        // Read PostgreSQL's clock after acquiring the lock, so time spent waiting counts toward expiration.
+        return proposal.snapshot(proposals.expiredAtDatabaseClock(proposalId));
     }
 
     public boolean hasDifferentConversationScope(long proposalId, Actor actor) {
@@ -52,10 +55,10 @@ public class ProposalRepository {
     }
 
     public void confirm(long proposalId, String resultJson) {
-        store.jdbc().update("UPDATE ai_proposals SET result=?::jsonb,confirmed_at=now() WHERE id=?", resultJson, proposalId);
+        proposals.confirm(proposalId, resultJson);
     }
 
     public void cancel(long proposalId) {
-        store.jdbc().update("UPDATE ai_proposals SET cancelled_at=COALESCE(cancelled_at,now()) WHERE id=?", proposalId);
+        proposals.cancel(proposalId);
     }
 }
