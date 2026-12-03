@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import vn.huce.Accounts.Actor;
 import vn.huce.model.ClaimedScheduleRun;
 import vn.huce.model.ScheduleRunItem;
@@ -17,6 +18,7 @@ import vn.huce.repository.jpa.ScheduleRunEntity;
 import vn.huce.repository.jpa.ScheduleRunItemEntity;
 import vn.huce.repository.jpa.ScheduleRunItemJpaRepository;
 import vn.huce.repository.jpa.ScheduleRunJpaRepository;
+import vn.huce.repository.jpa.ScheduleRunProgressJpaRepository;
 
 @Repository
 public class RunRepository {
@@ -30,10 +32,14 @@ public class RunRepository {
     private final ScheduleRunJpaRepository runs;
     private final ScheduleRunItemJpaRepository runItems;
 
-    public RunRepository(SqlStore store, ScheduleRunJpaRepository runs, ScheduleRunItemJpaRepository runItems) {
+    private final ScheduleRunProgressJpaRepository progressHistory;
+
+    public RunRepository(SqlStore store, ScheduleRunJpaRepository runs, ScheduleRunItemJpaRepository runItems,
+                         ScheduleRunProgressJpaRepository progressHistory) {
         this.store = store;
         this.runs = runs;
         this.runItems = runItems;
+        this.progressHistory = progressHistory;
     }
 
     public Map<String, Object> find(long runId) {
@@ -96,7 +102,10 @@ public class RunRepository {
     }
 
     public List<Map<String, Object>> progress(long runId) {
-        return store.rows("SELECT generation,hard_violations,soft_penalty FROM schedule_run_progress WHERE run_id=? ORDER BY generation", runId);
+        return progressHistory.findByRunIdOrderByGenerationAsc(runId).stream()
+                .map(step -> Map.<String, Object>of("generation", step.generation(),
+                        "hard_violations", step.hardViolations(), "soft_penalty", step.softPenalty()))
+                .toList();
     }
 
     public List<Map<String, Object>> items(long runId) {
@@ -109,10 +118,7 @@ public class RunRepository {
 
 
     public void failInterrupted() {
-        store.jdbc().update("""
-                UPDATE schedule_runs SET status='FAILED',finished_at=now(),message='Lần chạy bị gián đoạn.'
-                WHERE status='RUNNING' AND started_at<now()-interval '10 minutes'
-                """);
+        runs.failInterrupted("Lần chạy bị gián đoạn.");
     }
 
     public ClaimedScheduleRun claimNext() {
@@ -139,17 +145,11 @@ public class RunRepository {
         return rows.getFirst();
     }
 
+    @Transactional
     public void recordProgress(long runId, int generation, int hard, double soft) {
-        int updated = store.jdbc().update(
-                "UPDATE schedule_runs SET generations_run=? WHERE id=? AND status='RUNNING' AND generations_run<=?",
-                generation, runId, generation);
-        if (updated == 0) {
-            return;
+        if (runs.advanceProgress(runId, generation) != 0) {
+            progressHistory.upsert(runId, generation, hard, BigDecimal.valueOf(soft));
         }
-        store.jdbc().update("""
-                INSERT INTO schedule_run_progress(run_id,generation,hard_violations,soft_penalty) VALUES (?,?,?,?)
-                ON CONFLICT(run_id,generation) DO UPDATE SET hard_violations=EXCLUDED.hard_violations,soft_penalty=EXCLUDED.soft_penalty
-                """, runId, generation, hard, soft);
     }
 
     public boolean running(long runId) {

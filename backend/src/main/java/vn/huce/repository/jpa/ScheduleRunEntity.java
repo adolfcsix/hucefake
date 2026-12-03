@@ -34,6 +34,7 @@ public class ScheduleRunEntity {
     private BigDecimal softPenalty;
     private Double fitness;
     private String message;
+    private LocalDateTime startedAt;
     private LocalDateTime finishedAt;
 
     protected ScheduleRunEntity() {

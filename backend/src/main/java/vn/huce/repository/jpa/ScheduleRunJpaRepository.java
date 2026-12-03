@@ -40,4 +40,19 @@ public interface ScheduleRunJpaRepository extends Repository<ScheduleRunEntity, 
             where id = :id and status = RUNNING
             """)
     void failRunning(long id, String message);
+
+    @Modifying
+    @Query("""
+            update ScheduleRunEntity set generationsRun = :generation
+            where id = :id and status = RUNNING and generationsRun <= :generation
+            """)
+    int advanceProgress(long id, int generation);
+
+    @Transactional
+    @Modifying
+    @Query("""
+            update ScheduleRunEntity set status = FAILED, finishedAt = local datetime, message = :message
+            where status = RUNNING and startedAt < local datetime - 10 minute
+            """)
+    void failInterrupted(String message);
 }
