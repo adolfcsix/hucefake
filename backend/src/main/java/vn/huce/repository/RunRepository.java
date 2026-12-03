@@ -1,5 +1,6 @@
 package vn.huce.repository;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -12,6 +13,10 @@ import vn.huce.model.ScheduleRunItem;
 import vn.huce.model.ScheduleRunSnapshot;
 import vn.huce.model.ScheduleRunStatus;
 import vn.huce.exception.ApiFailure;
+import vn.huce.repository.jpa.ScheduleRunEntity;
+import vn.huce.repository.jpa.ScheduleRunItemEntity;
+import vn.huce.repository.jpa.ScheduleRunItemJpaRepository;
+import vn.huce.repository.jpa.ScheduleRunJpaRepository;
 
 @Repository
 public class RunRepository {
@@ -22,8 +27,13 @@ public class RunRepository {
             """;
     private final SqlStore store;
 
-    public RunRepository(SqlStore store) {
+    private final ScheduleRunJpaRepository runs;
+    private final ScheduleRunItemJpaRepository runItems;
+
+    public RunRepository(SqlStore store, ScheduleRunJpaRepository runs, ScheduleRunItemJpaRepository runItems) {
         this.store = store;
+        this.runs = runs;
+        this.runItems = runItems;
     }
 
     public Map<String, Object> find(long runId) {
@@ -31,15 +41,8 @@ public class RunRepository {
     }
 
     public ScheduleRunSnapshot findSnapshot(long runId) {
-        List<ScheduleRunSnapshot> rows = store.jdbc().query("""
-                SELECT id,semester_id,requested_by,status,hard_violations FROM schedule_runs WHERE id=?
-                """, (rs, row) -> new ScheduleRunSnapshot(rs.getLong("id"), rs.getLong("semester_id"),
-                rs.getLong("requested_by"), ScheduleRunStatus.valueOf(rs.getString("status")),
-                rs.getObject("hard_violations", Integer.class)), runId);
-        if (rows.isEmpty()) {
-            throw new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
-        }
-        return rows.getFirst();
+        return runs.findRunById(runId)
+                .orElseThrow(() -> new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu."));
     }
 
     public boolean visibleManagerRun(long runId, Long unitId) {
@@ -47,26 +50,19 @@ public class RunRepository {
     }
 
     public boolean active(long semesterId) {
-        return store.exists("SELECT 1 FROM schedule_runs WHERE semester_id=? AND status IN ('QUEUED','RUNNING')", semesterId);
+        return runs.existsBySemesterIdAndStatusIn(
+                semesterId, List.of(ScheduleRunStatus.QUEUED, ScheduleRunStatus.RUNNING));
     }
 
     public long enqueue(long semesterId, long actorId, String parametersJson) {
-        List<Long> rows = store.jdbc().query("""
-                INSERT INTO schedule_runs(semester_id,requested_by,parameters) VALUES (?,?,?::jsonb) RETURNING id
-                """, (rs, row) -> rs.getLong("id"), semesterId, actorId, parametersJson);
-        if (rows.isEmpty()) {
-            throw new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
-        }
-        return rows.getFirst();
+        return runs.saveAndFlush(new ScheduleRunEntity(semesterId, actorId, parametersJson)).id();
     }
 
     public List<ScheduleRunItem> rawItems(long runId) {
-        return store.jdbc().query("""
-                SELECT section_id,staff_id,room_id,day_of_week,period_from,period_count
-                FROM schedule_run_items WHERE run_id=? ORDER BY id
-                """, (row, index) -> new ScheduleRunItem(
-                row.getLong("section_id"), row.getLong("staff_id"), row.getLong("room_id"),
-                row.getInt("day_of_week"), row.getInt("period_from"), row.getInt("period_count")), runId);
+        return runItems.findByRunIdOrderByIdAsc(runId).stream()
+                .map(item -> new ScheduleRunItem(item.sectionId(), item.staffId() == null ? 0L : item.staffId(),
+                        item.roomId(), item.dayOfWeek(), item.periodFrom(), item.periodCount()))
+                .toList();
     }
 
     public void insertPattern(long runId, long actorId, long sectionId, Long staffId, long roomId,
@@ -80,11 +76,11 @@ public class RunRepository {
     }
 
     public void markApplied(long runId) {
-        store.jdbc().update("UPDATE schedule_runs SET status='APPLIED' WHERE id=?", runId);
+        runs.changeStatus(runId, ScheduleRunStatus.APPLIED);
     }
 
     public void discard(long runId) {
-        store.jdbc().update("UPDATE schedule_runs SET status='DISCARDED' WHERE id=?", runId);
+        runs.changeStatus(runId, ScheduleRunStatus.DISCARDED);
     }
 
     public Object list(Actor actor, long semesterId, Map<String, String> page) {
@@ -157,27 +153,20 @@ public class RunRepository {
     }
 
     public boolean running(long runId) {
-        return store.exists("SELECT 1 FROM schedule_runs WHERE id=? AND status='RUNNING'", runId);
+        return runs.existsByIdAndStatus(runId, ScheduleRunStatus.RUNNING);
     }
 
     public void insertItem(long runId, long sectionId, Long staffId, long roomId, int dayOfWeek,
                            int periodFrom, int periodCount, String note) {
-        store.jdbc().update("""
-                INSERT INTO schedule_run_items(run_id,section_id,staff_id,room_id,day_of_week,period_from,period_count,violation_note)
-                VALUES (?,?,?,?,?,?,?,?)
-                """, runId, sectionId, staffId, roomId, dayOfWeek, periodFrom, periodCount, note);
+        runItems.save(new ScheduleRunItemEntity(runId, sectionId, staffId, roomId,
+                (short) dayOfWeek, (short) periodFrom, (short) periodCount, note));
     }
 
     public void complete(long runId, int generation, int hard, double soft, double fitness) {
-        store.jdbc().update("""
-                UPDATE schedule_runs SET status='COMPLETED',generations_run=?,hard_violations=?,soft_penalty=?,
-                    fitness=?,finished_at=now() WHERE id=?
-                """, generation, hard, soft, fitness, runId);
+        runs.complete(runId, generation, hard, BigDecimal.valueOf(soft), fitness);
     }
 
     public void fail(long runId, String message) {
-        store.jdbc().update("""
-                UPDATE schedule_runs SET status='FAILED',finished_at=now(),message=? WHERE id=? AND status='RUNNING'
-                """, message, runId);
+        runs.failRunning(runId, message);
     }
 }

@@ -2,6 +2,8 @@ package vn.huce.repository;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import vn.huce.repository.jpa.ScheduleRunItemJpaRepository;
+import vn.huce.repository.jpa.ScheduleRunJpaRepository;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -10,7 +12,8 @@ class RunRepositoryTest {
     private static final String UPDATE_PROGRESS =
             "UPDATE schedule_runs SET generations_run=? WHERE id=? AND status='RUNNING' AND generations_run<=?";
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    private final RunRepository repository = new RunRepository(new SqlStore(jdbc));
+    private final RunRepository repository = new RunRepository(
+            new SqlStore(jdbc), mock(ScheduleRunJpaRepository.class), mock(ScheduleRunItemJpaRepository.class));
 
     @Test
     void terminalOrMissingRunCannotReceiveLateProgress() {
