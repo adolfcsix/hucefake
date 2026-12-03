@@ -7,13 +7,17 @@ import vn.huce.model.ProposalAction;
 import vn.huce.exception.ApiFailure;
 import org.springframework.stereotype.Repository;
 import vn.huce.Accounts.Actor;
+import vn.huce.repository.jpa.ChatExchangeJpaRepository;
 
 @Repository
 public class ProposalRepository {
     private final SqlStore store;
 
-    public ProposalRepository(SqlStore store) {
+    private final ChatExchangeJpaRepository exchanges;
+
+    public ProposalRepository(SqlStore store, ChatExchangeJpaRepository exchanges) {
         this.store = store;
+        this.exchanges = exchanges;
     }
 
     public long countRunItems(long runId) {
@@ -43,11 +47,8 @@ public class ProposalRepository {
     }
 
     public boolean hasDifferentConversationScope(long proposalId, Actor actor) {
-        return store.exists("""
-                SELECT 1 FROM chat_exchanges e JOIN chat_conversations c ON c.id=e.conversation_id
-                WHERE e.proposal_id=? AND (c.user_id<>? OR c.role<>?
-                    OR c.staff_id IS DISTINCT FROM ?::bigint OR c.unit_id IS DISTINCT FROM ?::bigint)
-                """, proposalId, actor.id(), actor.role(), actor.staffId(), actor.unitId());
+        return exchanges.hasDifferentConversationScope(
+                proposalId, actor.id(), actor.role(), actor.staffId(), actor.unitId());
     }
 
     public void confirm(long proposalId, String resultJson) {

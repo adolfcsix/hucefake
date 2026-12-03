@@ -15,10 +15,12 @@ import vn.huce.model.SectionEditSnapshot;
 import vn.huce.model.SessionSectionSnapshot;
 import vn.huce.model.SectionSemester;
 import vn.huce.model.SectionSubject;
+import vn.huce.model.TimetableVersionStatus;
 import vn.huce.repository.jpa.CourseSectionEntity;
 import vn.huce.repository.jpa.CourseSectionJpaRepository;
 import vn.huce.repository.jpa.SemesterJpaRepository;
 import vn.huce.repository.jpa.SubjectJpaRepository;
+import vn.huce.repository.jpa.TimetableVersionJpaRepository;
 
 import static vn.huce.repository.SectionQueries.PATTERN_SQL;
 import static vn.huce.repository.SectionQueries.SECTION_SQL;
@@ -29,13 +31,16 @@ public class SectionRepository {
     private final CourseSectionJpaRepository sections;
     private final SemesterJpaRepository semesters;
     private final SubjectJpaRepository subjects;
+    private final TimetableVersionJpaRepository timetableVersions;
 
     public SectionRepository(SqlStore store, CourseSectionJpaRepository sections,
-                             SemesterJpaRepository semesters, SubjectJpaRepository subjects) {
+                             SemesterJpaRepository semesters, SubjectJpaRepository subjects,
+                             TimetableVersionJpaRepository timetableVersions) {
         this.store = store;
         this.sections = sections;
         this.semesters = semesters;
         this.subjects = subjects;
+        this.timetableVersions = timetableVersions;
     }
 
     public Object findSections(Map<String, String> page, long semesterId, Long unitId,
@@ -54,8 +59,7 @@ public class SectionRepository {
     }
 
     public boolean hasSubmittedTimetable(long semesterId) {
-        return store.exists("SELECT 1 FROM timetable_versions WHERE semester_id=? AND status='SUBMITTED'",
-                semesterId);
+        return timetableVersions.existsBySemesterIdAndStatus(semesterId, TimetableVersionStatus.SUBMITTED);
     }
 
     public Map<String, Object> findSection(long sectionId) {

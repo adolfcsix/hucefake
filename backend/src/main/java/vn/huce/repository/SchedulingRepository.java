@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Repository;
+import vn.huce.repository.jpa.StaffAvailabilityJpaRepository;
 import vn.huce.Accounts.Actor;
 
 import vn.huce.model.SchedulePatternSnapshot;
@@ -29,8 +30,11 @@ import vn.huce.model.AvailabilityEntry.Kind;
 public class SchedulingRepository {
     private final SqlStore store;
 
-    public SchedulingRepository(SqlStore store) {
+    private final StaffAvailabilityJpaRepository availability;
+
+    public SchedulingRepository(SqlStore store, StaffAvailabilityJpaRepository availability) {
         this.store = store;
+        this.availability = availability;
     }
 
     public List<SchedulingSection> activeSections() {
@@ -82,12 +86,10 @@ public class SchedulingRepository {
     }
 
     public List<StaffAvailability> availability() {
-        return store.jdbc().query("""
-                SELECT staff_id,semester_id,day_of_week,period_from,period_to,kind
-                FROM staff_availability ORDER BY id
-                """, (rs, row) -> new StaffAvailability(rs.getLong("staff_id"),
-                rs.getLong("semester_id"), rs.getInt("day_of_week"), rs.getInt("period_from"),
-                rs.getInt("period_to"), Kind.valueOf(rs.getString("kind"))));
+        return availability.findAllByOrderByIdAsc().stream()
+                .map(entry -> new StaffAvailability(entry.staffId(), entry.semesterId(), entry.dayOfWeek(),
+                        entry.periodFrom(), entry.periodTo(), Kind.valueOf(entry.kind())))
+                .toList();
     }
 
     public List<NonTeachingDay> holidays() {

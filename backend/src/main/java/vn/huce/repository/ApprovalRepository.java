@@ -5,25 +5,25 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import vn.huce.exception.ApiFailure;
 import vn.huce.model.ApprovalRequestSnapshot;
 import vn.huce.model.ApprovalStatus;
 import vn.huce.model.TimetableVersionSnapshot;
 import vn.huce.model.TimetableVersionStatus;
+import vn.huce.repository.jpa.SemesterJpaRepository;
+import vn.huce.repository.jpa.TimetableVersionJpaRepository;
 
 @Repository
 public class ApprovalRepository {
-    private static final String VERSION_COLUMNS = "id,semester_id,version_no,status,section_count,created_by";
-    private static final RowMapper<TimetableVersionSnapshot> VERSION_MAPPER = (rs, row) ->
-            new TimetableVersionSnapshot(rs.getLong("id"), rs.getLong("semester_id"),
-                    rs.getInt("version_no"), TimetableVersionStatus.valueOf(rs.getString("status")),
-                    rs.getInt("section_count"), rs.getLong("created_by"));
     private final SqlStore store;
+    private final TimetableVersionJpaRepository versions;
+    private final SemesterJpaRepository semesters;
 
-    public ApprovalRepository(SqlStore store) {
+    public ApprovalRepository(SqlStore store, TimetableVersionJpaRepository versions, SemesterJpaRepository semesters) {
         this.store = store;
+        this.versions = versions;
+        this.semesters = semesters;
     }
 
     public Map<String, Object> findApproval(long approvalId) {
@@ -49,21 +49,19 @@ public class ApprovalRepository {
     }
 
     public void requireSemester(long semesterId) {
-        require(store.jdbc().query("SELECT id FROM semesters WHERE id=?",
-                (rs, row) -> rs.getLong("id"), semesterId));
+        if (!semesters.existsById(semesterId)) {
+            throw notFound();
+        }
     }
 
     public boolean hasSubmittedVersion(long semesterId) {
-        return store.exists("SELECT 1 FROM timetable_versions WHERE semester_id=? AND status='SUBMITTED'",
-                semesterId);
+        return versions.existsBySemesterIdAndStatus(semesterId, TimetableVersionStatus.SUBMITTED);
     }
 
     public Long findDraft(long semesterId, long actorId) {
-        List<Long> rows = store.jdbc().query("""
-                SELECT id FROM timetable_versions WHERE semester_id=? AND created_by=? AND status='DRAFT'
-                ORDER BY id DESC LIMIT 1
-                """, (rs, row) -> rs.getLong("id"), semesterId, actorId);
-        return rows.isEmpty() ? null : rows.getFirst();
+        return versions.findFirstBySemesterIdAndCreatedByAndStatusOrderByIdDesc(
+                semesterId, actorId, TimetableVersionStatus.DRAFT).map(TimetableVersionJpaRepository.VersionId::id)
+                .orElse(null);
     }
 
     public long createDraft(long semesterId, long actorId) {
@@ -75,20 +73,22 @@ public class ApprovalRepository {
     }
 
     public TimetableVersionSnapshot findVersion(long versionId) {
-        return require(store.jdbc().query("SELECT " + VERSION_COLUMNS
-                + " FROM timetable_versions WHERE id=?", VERSION_MAPPER, versionId));
+        return versions.findVersionById(versionId).orElseThrow(ApprovalRepository::notFound);
     }
 
     public TimetableVersionSnapshot findVersionForApproval(long approvalId) {
-        return require(store.jdbc().query("SELECT " + VERSION_COLUMNS
-                + " FROM timetable_versions WHERE approval_request_id=?", VERSION_MAPPER, approvalId));
+        return versions.findVersionByApprovalRequestId(approvalId).orElseThrow(ApprovalRepository::notFound);
     }
 
     private static <T> T require(List<T> rows) {
         if (rows.isEmpty()) {
-            throw new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
+            throw notFound();
         }
         return rows.getFirst();
+    }
+
+    private static ApiFailure notFound() {
+        return new ApiFailure(404, "NOT_FOUND", "Không tìm thấy dữ liệu.");
     }
 
     public long createWorkItem(long actorId) {
@@ -104,9 +104,7 @@ public class ApprovalRepository {
     }
 
     public void submitVersion(long versionId, long sectionCount, long approvalId) {
-        store.jdbc().update("""
-                UPDATE timetable_versions SET status='SUBMITTED',section_count=?,approval_request_id=? WHERE id=?
-                """, sectionCount, approvalId, versionId);
+        versions.submit(versionId, Math.toIntExact(sectionCount), approvalId);
     }
 
     public void recordDecision(long approvalId, long actorId, String decision, String reason) {
@@ -120,7 +118,7 @@ public class ApprovalRepository {
     }
 
     public void returnVersion(long approvalId) {
-        store.jdbc().update("UPDATE timetable_versions SET status='RETURNED' WHERE approval_request_id=?", approvalId);
+        versions.returnForRevision(approvalId);
     }
 
     public String priorExecution(long approvalId) {
@@ -147,15 +145,11 @@ public class ApprovalRepository {
     }
 
     public void supersedePublished(long semesterId) {
-        store.jdbc().update("""
-                UPDATE timetable_versions SET status='SUPERSEDED' WHERE semester_id=? AND status='PUBLISHED'
-                """, semesterId);
+        versions.supersedePublished(semesterId);
     }
 
     public void publishVersion(long versionId, long actorId) {
-        store.jdbc().update("""
-                UPDATE timetable_versions SET status='PUBLISHED',published_by=?,published_at=now() WHERE id=?
-                """, actorId, versionId);
+        versions.publish(versionId, actorId);
     }
 
     public void markApplied(long approvalId) {

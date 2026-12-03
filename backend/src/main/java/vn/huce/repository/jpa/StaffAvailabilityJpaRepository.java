@@ -13,6 +13,8 @@ public interface StaffAvailabilityJpaRepository extends Repository<StaffAvailabi
     List<Availability> findAllByStaffIdAndSemesterIdOrderByDayOfWeekAscPeriodFromAscIdAsc(
             long staffId, long semesterId);
 
+    List<Availability> findAllByOrderByIdAsc();
+
     @Modifying
     @Query("delete from StaffAvailabilityEntity where staffId = :staffId and semesterId = :semesterId")
     void deleteForSemester(long staffId, long semesterId);

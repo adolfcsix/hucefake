@@ -9,6 +9,8 @@ public interface SemesterJpaRepository extends Repository<SemesterEntity, Long> 
     record Semester(long id, long yearId, String code, LocalDate startDate, LocalDate endDate, String status) {
     }
 
+    boolean existsById(long id);
+
     Optional<Semester> findSemesterById(long id);
 
     List<Semester> findAllByOrderByStartDateDescIdDesc();
